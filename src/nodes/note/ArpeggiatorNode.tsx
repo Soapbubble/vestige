@@ -4,8 +4,8 @@ import { RiDice3Fill } from "@remixicon/react";
 
 import type { NodeTypeDescriptor } from "..";
 import { makeNodeFactory } from "../basis";
-import { NOTE_INPUT_HID_MAIN, NOTE_OUTPUT_HID, NoteGeneratorNodeData, ParametricNoteGenerator } from "../../graph";
-import { assert, match } from "../../util";
+import { NOTE_INPUT_HID_MAIN, NOTE_OUTPUT_HID, NoteGeneratorNodeData, ParametricNoteGenerator, Automatable, paramHandleId } from "../../graph";
+import { assert, match, lerp } from "../../util";
 import { FlatNodeDataSerializer } from "../../serializer";
 import { useBoundState, useNoteGeneratorSync } from "../../hooks";
 
@@ -61,6 +61,10 @@ export class ArpeggiatorGenerator implements ParametricNoteGenerator<NoteInputHa
 
 export class ArpeggiatorNodeData extends NoteGeneratorNodeData<NoteInputHandle> {
   generator = new ArpeggiatorGenerator();
+
+  parameters = {
+    "param-speed": new Automatable(x => this.generator.speed = lerp(MIN_SPEED, MAX_SPEED, x))
+  };
 };
 
 export class ArpeggiatorNodeSerializer extends FlatNodeDataSerializer<ArpeggiatorNodeData> {
@@ -69,7 +73,8 @@ export class ArpeggiatorNodeSerializer extends FlatNodeDataSerializer<Arpeggiato
 
   spec = {
     m: this.prop(self => self.generator).with("style"),
-    s: this.prop(self => self.generator).with("speed")
+    s: this.prop(self => self.generator).with("speed"),
+    ps: this.prop(self => self.parameters["param-speed"]).with("controlledBy")
   };
 }
 
@@ -129,13 +134,17 @@ export const ArpeggiatorNodeRenderer = memo(function ArpeggiatorNodeRenderer(
           <option value="RANDOM">random</option>
         </SelectField>
 
-        <SliderField
-          name="speed"
-          description="how fast the notes change - i.e. amount of seconds for each note"
-          value={speed} onChange={setSpeed}
-          min={MIN_SPEED} max={MAX_SPEED} step={0.01}
-          valueStringifier={x => `${x.toFixed(2)} s`}
-        />
+        <NodePort nodeId={id} handleId={paramHandleId("speed")} kind="input" type="value">
+          <SliderField
+            name="speed"
+            description="how fast the notes change - i.e. amount of seconds for each note"
+            value={speed} onChange={setSpeed}
+            min={MIN_SPEED} max={MAX_SPEED} step={0.01}
+            valueStringifier={x => `${x.toFixed(2)} s`}
+            automatable={data.parameters["param-speed"]}
+            automatableDisplay={() => data.generator.speed}
+          />
+        </NodePort>
 
         <MusicalKeyboard octaves={5} notes={notes.map(x => x - 24)} />
       </div>
