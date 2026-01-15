@@ -1,5 +1,5 @@
 import * as flow from "@xyflow/react";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { RiPulseFill } from "@remixicon/react";
 
 import type { NodeTypeDescriptor } from ".";
@@ -83,6 +83,69 @@ export const LFO_NODE_DESCRIPTOR = {
 const MAX_LFO_SPEED_HZ = 20; // 20 Hz is pretty darn fast for an LFO
 const MAX_LOG_SPEED_HZ_LOG10 = Math.log10(MAX_LFO_SPEED_HZ);
 
+function LfoVisualizer({ generator }: { generator: LfoValueGenerator }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let frameId: number;
+
+    const render = () => {
+      const now = performance.now() / 1000;
+      const width = canvas.width;
+      const height = canvas.height;
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.strokeStyle = "#4ade80"; // tailwind green-400
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+
+      // Show a 2-second window scrolling by
+      const windowSize = 2; // seconds
+
+      for (let x = 0; x < width; x++) {
+        // We want to see 'now' at the left or right? 
+        // Typically oscilloscopes show time flowing to the right, or scrolling to the left.
+        // Let's render [now, now + window] to show "what's happening and coming up" 
+        // OR [now - window, now] to show history.
+        // But for an LFO, seeing the "future" (the shape) relative to now is usually fine too.
+        // Let's do [now, now + window] so it looks like it's "playing".
+        const t = now + (x / width) * windowSize;
+        const val = generator.generate(t);
+        
+        // Map 0..1 to height..0 (canvas Y is down)
+        // Note: val is already scaled by min/max in generator
+        // We map the full 0..1 range to the canvas height to visualize the effect of min/max
+        const y = height - (val * height);
+        
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      frameId = requestAnimationFrame(render);
+    };
+
+    render();
+    return () => cancelAnimationFrame(frameId);
+  }, [generator]);
+
+  return (
+    <div className="w-full h-16 bg-gray-900 rounded border border-gray-700 overflow-hidden">
+      <canvas 
+        ref={canvasRef} 
+        className="w-full h-full" 
+        width={300} 
+        height={64} 
+      />
+    </div>
+  );
+}
+
 export const LfoNodeRenderer = memo(function LfoNodeRenderer(
   { id, data }: flow.NodeProps<flow.Node<LfoNodeData>>
 ) {
@@ -134,6 +197,8 @@ export const LfoNodeRenderer = memo(function LfoNodeRenderer(
           <NodePort nodeId={id} handleId={VALUE_OUTPUT_HID} kind="output" type="value">
             <PlainField name="value" description="the current value of the LFO" align="right" />
           </NodePort>
+
+          <LfoVisualizer generator={lfo} />
 
           <SelectField
             name="shape"

@@ -54,6 +54,7 @@ export abstract class NodeData implements Record<string, unknown> {
  */
 export abstract class NoteGeneratorNodeData<TParamType extends string = string> extends NodeData {
     nodeType = "NOTES" as const;
+    parameters: { [handleName: string]: Automatable } = {};
     abstract generator: PlainNoteGenerator | ParametricNoteGenerator<TParamType>;
 }
 
@@ -228,6 +229,8 @@ export type AbstractVestigeNode = flow.Node<
     NoteGeneratorNodeData | InstrumentNodeData | EffectNodeData | ValueNodeData | FinalNodeData,
     string
 >;
+
+export type AutomatableNodeData = NoteGeneratorNodeData | InstrumentNodeData | EffectNodeData | ValueNodeData;
 
 /** The handle prefix ID for signal inputs. */
 export const SIGNAL_INPUT_HID_PREFIX = "in-signal";
@@ -483,15 +486,16 @@ export class GraphMutator {
             }
         } else if (conn.sourceHandle == VALUE_OUTPUT_HID && conn.targetHandle?.startsWith(VALUE_INPUT_HID_PREFIX)) {
             // Automatable parameter change
-            if (dst.nodeType == "EFFECT" || dst.nodeType == "INSTRUMENT" || dst.nodeType == "VALUE") {
-                const automatable = dst.parameters[conn.targetHandle];
+            if (dst.nodeType == "EFFECT" || dst.nodeType == "INSTRUMENT" || dst.nodeType == "VALUE" || dst.nodeType == "NOTES") {
+                const autoDst = dst as AutomatableNodeData;
+                const automatable = autoDst.parameters[conn.targetHandle];
 
                 if (!automatable) {
                     console.error(`Attempted to automate parameter ${conn.targetHandle}, but there is no handle for it! Destination:`, dst);
                     throw new Error(`No automatable handle for ${conn.targetHandle} in ${conn.source}`);
                 }
 
-                dst.parameters[conn.targetHandle].controlledBy = action == "CONNECT"
+                autoDst.parameters[conn.targetHandle].controlledBy = action == "CONNECT"
                     ? conn.source
                     : undefined;
             }
@@ -596,16 +600,19 @@ export class VestigeGraph {
                 if (
                     subNode.data.nodeType != "EFFECT" &&
                     subNode.data.nodeType != "INSTRUMENT" &&
-                    subNode.data.nodeType != "VALUE"
+                    subNode.data.nodeType != "VALUE" &&
+                    subNode.data.nodeType != "NOTES"
                 ) {
                     console.error("Unexpected connection!", node, subNode, subEdge);
                     throw new Error("Invalid value node to non-value node connection");
                 }
                 
-                assert(subEdge.targetHandle != null, "subEdge.targetHandle is null");
-                assert(subEdge.targetHandle in subNode.data.parameters, "no parameter found");
+                const autoSubNodeData = subNode.data as AutomatableNodeData;
 
-                subNode.data.parameters[subEdge.targetHandle].change(value);
+                assert(subEdge.targetHandle != null, "subEdge.targetHandle is null");
+                assert(subEdge.targetHandle in autoSubNodeData.parameters, "no parameter found");
+
+                autoSubNodeData.parameters[subEdge.targetHandle].change(value);
                 
                 if (subNode.data.nodeType == "VALUE") {
                     // If this is another VALUE node, the flow continues.
